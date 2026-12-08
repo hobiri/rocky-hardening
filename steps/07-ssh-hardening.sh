@@ -38,14 +38,19 @@ chmod 444 /etc/issue.net
 [[ -f /etc/ssh/ssh_host_ed25519_key ]] || ssh-keygen -t ed25519 -f /etc/ssh/ssh_host_ed25519_key -N ""
 [[ -f /etc/ssh/ssh_host_rsa_key ]] || ssh-keygen -t rsa -b 4096 -f /etc/ssh/ssh_host_rsa_key -N ""
 
+# IPv6 support follows config.sh
+if [[ "${IPV6:-0}" == "1" ]]; then
+    SSH_ADDRESS_FAMILY="any"
+else
+    SSH_ADDRESS_FAMILY="inet"
+fi
+
 # Create SSH configuration in drop-in directory
 mkdir -p /etc/ssh/sshd_config.d
 cat > /etc/ssh/sshd_config.d/10-hobiri-security.conf << EOF
 # Network and Protocol
 Port $SSH_PORT
-Protocol 2
-AddressFamily inet
-ListenAddress 0.0.0.0
+AddressFamily $SSH_ADDRESS_FAMILY
 
 # Host Keys
 HostKey /etc/ssh/ssh_host_ed25519_key
@@ -66,7 +71,6 @@ AuthorizedKeysFile .ssh/authorized_keys
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 PermitEmptyPasswords no
-ChallengeResponseAuthentication no
 KerberosAuthentication no
 GSSAPIAuthentication no
 UsePAM yes
@@ -81,17 +85,19 @@ PrintMotd no
 PrintLastLog yes
 TCPKeepAlive yes
 PermitUserEnvironment no
-Compression delayed
+Compression no
 ClientAliveInterval 300
 ClientAliveCountMax 2
 UseDNS no
 MaxStartups 10:30:100
 PermitTunnel no
 
-# Crypto Settings
-Ciphers chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,aes256-ctr,aes192-ctr,aes128-ctr
-MACs hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,hmac-sha2-512,hmac-sha2-256
-KexAlgorithms curve25519-sha256,curve25519-sha256@libssh.org,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512
+# Crypto Settings: intentionally not overridden here. Ciphers/MACs/KexAlgorithms
+# come from the system crypto-policies (includes the post-quantum key exchange
+# of OpenSSH 9.9). Tighten with: update-crypto-policies --set DEFAULT:NO-SHA1
+
+# Banner (global: must stay outside the Match block below)
+Banner /etc/issue.net
 
 # SFTP Configuration for SFTP-only users
 Match Group $SFTP_USERS_GROUP
@@ -103,9 +109,6 @@ Match Group $SFTP_USERS_GROUP
     MaxSessions 5
     ClientAliveInterval 600
     ClientAliveCountMax 1
-
-# Banner
-Banner /etc/issue.net
 EOF
 chmod 600 /etc/ssh/sshd_config.d/10-hobiri-security.conf
 
