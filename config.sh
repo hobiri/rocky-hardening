@@ -11,5 +11,7 @@ SFTP_USERS_GROUP="sftp-users"   # Group for SFTP users
 #UNPRIVILEGED_PORT_START="80"   # Unprivileged port start (default: 80)
 
 # Logging
-TIMESTAMP=$(date +%Y%m%d_%H%M%S)
-LOGFILE="/var/log/rocky-hardening-$TIMESTAMP.log"
+# Exported so every step (a separate process) shares one timestamp: a single log
+# file and a consistent suffix for backups.
+export TIMESTAMP="${TIMESTAMP:-$(date +%Y%m%d_%H%M%S)}"
+export LOGFILE="/var/log/rocky-hardening-$TIMESTAMP.log"
