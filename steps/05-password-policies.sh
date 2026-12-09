@@ -34,6 +34,6 @@ backup_file "/etc/login.defs"
 sed -i 's/^PASS_MAX_DAYS.*/PASS_MAX_DAYS\t90/' /etc/login.defs
 sed -i 's/^PASS_MIN_DAYS.*/PASS_MIN_DAYS\t7/' /etc/login.defs
 sed -i 's/^PASS_WARN_AGE.*/PASS_WARN_AGE\t14/' /etc/login.defs
-sed -i 's/^UMASK.*/UMASK\t\t077/' /etc/login.defs
+sed -i 's/^UMASK.*/UMASK\t\t027/' /etc/login.defs
 
 log_success "Configured password policies"
