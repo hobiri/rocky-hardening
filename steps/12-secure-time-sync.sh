@@ -40,13 +40,15 @@ logdir /var/log/chrony
 # Select which information is logged
 log measurements statistics tracking
 
-# Deny all clients by default
-deny all
+# Client only. No 'allow' directive on purpose: 'allow 127.0.0.1' turns chronyd
+# into an NTP server listening on UDP/123, which is the opposite of hardening.
 
-# Allow only localhost
-allow 127.0.0.1
-allow ::1
+# Leap seconds and NTS key/cookie storage (present in the stock configuration)
+leapsectz right/UTC
+ntsdumpdir /var/lib/chrony
 EOF
 
-systemctl enable --now chronyd
+systemctl enable chronyd
+# restart: enable --now would leave an already running chronyd on the old configuration
+systemctl restart chronyd
 log_success "Secure time synchronization configured"
