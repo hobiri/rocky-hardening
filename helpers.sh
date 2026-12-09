@@ -26,7 +26,7 @@ log_info() {
 backup_file() {
     local file=$1
     if [[ -f "$file" ]]; then
-        cp "$file" "${file}.backup.$TIMESTAMP"
+        cp -p "$file" "${file}.backup.$TIMESTAMP"
         log_info "Backed up $file"
     fi
 }
