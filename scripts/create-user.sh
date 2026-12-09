@@ -28,14 +28,19 @@ if ! getent group "$SFTP_USERS_GROUP" >/dev/null; then
     error_exit "SFTP_USERS_GROUP '$SFTP_USERS_GROUP' does not exist"
 fi
 
-# Compute CRC32 hex (more portable approach)
-BASE_NAME=$(dd if=/dev/urandom bs=1 count=20 2>/dev/null | LC_ALL=C tr -dc 'a-zA-Z0-9_-' | head -c 20)
-if [[ -z "$BASE_NAME" ]]; then
-    # Fallback method
-    BASE_NAME=$(date +%s%N | sha256sum | cut -c1-20)
-fi
+# Generate a random 8-hex-digit account name (CRC32 of random data).
+# Retry until it contains at least one letter: an all-numeric name is rejected
+# by useradd and ambiguous with a UID (about 2.3% of the draws).
+while :; do
+    BASE_NAME=$(dd if=/dev/urandom bs=1 count=20 2>/dev/null | LC_ALL=C tr -dc 'a-zA-Z0-9_-' | head -c 20 || true)
+    if [[ -z "$BASE_NAME" ]]; then
+        # Fallback method
+        BASE_NAME=$(date +%s%N | sha256sum | cut -c1-20)
+    fi
 
-HASH_HEX=$(printf '%s' "$BASE_NAME" | cksum | awk '{printf "%08x", $1}')
+    HASH_HEX=$(printf '%s' "$BASE_NAME" | cksum | awk '{printf "%08x", $1}')
+    [[ "$HASH_HEX" =~ [a-f] ]] && break
+done
 SFTP_DIR="/var/sftp/${HASH_HEX}"
 
 # Enhanced password generation with better entropy
@@ -95,6 +100,11 @@ if ! echo "$HASH_HEX:$PASSW" | chpasswd; then
     error_exit "Failed to set password for user: $HASH_HEX"
 fi
 
+# Password aging from login.defs (PASS_MAX_DAYS 90) must not apply to SFTP
+# accounts: internal-sftp cannot change an expired password, so the user would
+# be locked out after 90 days.
+chage -M -1 -m 0 "$HASH_HEX"
+
 # 2. Prepare SFTP chroot directory with proper structure
 log_info "2. Setting up SFTP chroot directory: $SFTP_DIR"
 if ! mkdir -p "$SFTP_DIR/data" "$SFTP_DIR/logs"; then
@@ -123,7 +133,7 @@ echo "============================================"
 echo ""
 echo "SFTP CONNECTION INFO:"
 echo "  Server: $(hostname -f 2>/dev/null || hostname)"
-echo "  Port: 2222"
+echo "  Port: ${SSH_PORT}"
 echo "  SFTP Root: $SFTP_DIR"
 echo "  Data Directory: $SFTP_DIR/data"
 echo "  Logs Directory: $SFTP_DIR/logs"
@@ -132,7 +142,6 @@ echo "SECURITY NOTES:"
 echo "  - Keep this file secure and private"
 echo "  - SFTP users are chrooted to $SFTP_DIR"
 echo "  - Only password authentication is enabled"
-echo "  - Session limits are enforced"
 echo "============================================"
 echo ""
 echo "Example SFTP connection:"
