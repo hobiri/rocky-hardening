@@ -78,14 +78,15 @@ done
 cat << 'EOF'
 
 # Monitor file deletion
--a always,exit -F arch=b64 -S unlink -S unlinkat -S rename -S renameat -F auid>=1000 -F auid!=4294967295 -k delete
--a always,exit -F arch=b32 -S unlink -S unlinkat -S rename -S renameat -F auid>=1000 -F auid!=4294967295 -k delete
+-a always,exit -F arch=b64 -S unlink -S unlinkat -S rename -S renameat -S renameat2 -F auid>=1000 -F auid!=4294967295 -k delete
+-a always,exit -F arch=b32 -S unlink -S unlinkat -S rename -S renameat -S renameat2 -F auid>=1000 -F auid!=4294967295 -k delete
 
 # Monitor kernel modules
--w /sbin/insmod -p x -k modules
--w /sbin/rmmod -p x -k modules
--w /sbin/modprobe -p x -k modules
--a always,exit -F arch=b64 -S init_module -S delete_module -k modules
+# insmod/rmmod/modprobe are symlinks to kmod: watching the symlink paths never fires
+-w /usr/bin/kmod -p x -k modules
+# finit_module is the syscall modprobe actually uses
+-a always,exit -F arch=b64 -S init_module -S finit_module -S delete_module -k modules
+-a always,exit -F arch=b32 -S init_module -S finit_module -S delete_module -k modules
 
 # Make configuration immutable
 -e 2
@@ -93,4 +94,8 @@ EOF
 } > /etc/audit/rules.d/security.rules
 
 systemctl enable --now auditd
+
+# auditd is frequently already running: load the new rules explicitly.
+# This fails when the previous rules were made immutable (-e 2): reboot then.
+augenrules --load >/dev/null 2>&1 || log_warning "Could not load audit rules now (immutable?): they apply after reboot"
 log_success "System auditing configured"

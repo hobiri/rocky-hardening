@@ -54,7 +54,7 @@ done
 
 # Check if the repository was installed successfully
 if [ "$REPO_INSTALLED" = false ]; then
-    log_warning "CrowdSec repository unreachable. Skipping CrowdSec installation."
+    log_warning "CrowdSec repository unreachable. Skipping CrowdSec installation: this host will have NO automatic intrusion prevention."
     exit 0
 fi
 
@@ -85,6 +85,8 @@ systemctl daemon-reload
 log_info "Applied systemd drop-in override for crowdsec-firewall-bouncer"
 
 # Generate API key for nftables bouncer and configure it
+# Re-runs: "cscli bouncers add" fails when the name already exists
+cscli bouncers delete nftables-bouncer >/dev/null 2>&1 || true
 BOUNCER_KEY=$(cscli bouncers add nftables-bouncer -o raw | tr -d '\n')
 if [[ -z "$BOUNCER_KEY" ]]; then
     log_error "Failed to generate API key for nftables bouncer"
