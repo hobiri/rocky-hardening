@@ -22,14 +22,11 @@ root hard nproc unlimited
 
 # Limit core dumps
 * hard core 0
-root hard core unlimited
+root hard core 0
 
 # Maximum locked memory (64KB)
 * soft memlock 65536
 * hard memlock 65536
-
-# Maximum file size (1GB)
-* hard fsize 1000000
 
 # Maximum number of open files
 * soft nofile 65536
@@ -64,6 +61,14 @@ net.ipv4.tcp_syn_retries = 5
 net.ipv4.tcp_fin_timeout = 15
 net.ipv4.tcp_max_tw_buckets = 1440000
 net.ipv4.ip_forward = 0
+net.ipv4.conf.all.secure_redirects = 0
+net.ipv4.conf.default.secure_redirects = 0
+net.ipv4.conf.default.accept_redirects = 0
+net.ipv4.conf.default.send_redirects = 0
+net.ipv4.conf.default.accept_source_route = 0
+net.ipv4.conf.default.log_martians = 1
+net.ipv6.conf.default.accept_redirects = 0
+net.ipv6.conf.default.accept_source_route = 0
 EOF
 
 if [[ -n "${UNPRIVILEGED_PORT_START:-}" ]]; then
@@ -92,11 +97,23 @@ kernel.kexec_load_disabled = 1
 kernel.kptr_restrict = 2
 kernel.perf_event_paranoid = 3
 kernel.unprivileged_bpf_disabled = 1
+kernel.sysrq = 0
+fs.suid_dumpable = 0
+fs.protected_fifos = 2
+fs.protected_regular = 2
 # System Limits
 fs.file-max = 2097152
 kernel.pid_max = 4194304
 EOF
 
 sysctl -p /etc/sysctl.d/90-hobiri-security.conf
+
+# No core dumps at all (limits.d only covers PAM sessions, not systemd services)
+mkdir -p /etc/systemd/coredump.conf.d
+cat > /etc/systemd/coredump.conf.d/90-hobiri-security.conf << 'EOF'
+[Coredump]
+Storage=none
+ProcessSizeMax=0
+EOF
 
 log_success "Configured system security limits"
