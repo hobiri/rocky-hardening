@@ -20,6 +20,13 @@ groupadd -g 9999 "$SSH_USERS_GROUP" 2>/dev/null || true
 groupadd -g 9998 "$SFTP_USERS_GROUP" 2>/dev/null || true
 usermod -aG "$SSH_USERS_GROUP" "$USER_NAME"
 
+# Refuse to continue if the admin user has no usable key: password
+# authentication and root login are about to be disabled.
+ssh_user_home="$(getent passwd "$USER_NAME" | cut -d: -f6)"
+if ! grep -qE '^(ssh-|ecdsa-|sk-)' "${ssh_user_home}/.ssh/authorized_keys" 2>/dev/null; then
+    log_error "No valid SSH public key in ${ssh_user_home}/.ssh/authorized_keys. Set USER_PUB_KEY in config.sh, otherwise you would be locked out."
+fi
+
 # Create login banner
 cat > /etc/issue.net << 'EOF'
 ===============================================================
@@ -111,11 +118,20 @@ chmod 600 /etc/ssh/sshd_config.d/10-hobiri-security.conf
 
 # Test SSH configuration
 if sshd -t; then
+    # firewalld is still active until step 8: open the new port in the runtime
+    # configuration so the session is not cut off between step 7 and step 8
+    if command -v firewall-cmd >/dev/null 2>&1 && systemctl is-active --quiet firewalld; then
+        firewall-cmd --add-port="${SSH_PORT}/tcp" >/dev/null \
+            && log_info "Temporarily opened ${SSH_PORT}/tcp in firewalld (runtime only)"
+    fi
+
     systemctl restart sshd
+    sleep 1
     log_info "Testing SSH configuration..."
     
-    if timeout 10 ssh -o ConnectTimeout=5 -o BatchMode=yes -p $SSH_PORT localhost exit 2>/dev/null; then
-        log_success "SSH connectivity test passed"
+    # A real login test is not possible here: root login is disabled, so check the listener
+    if ss -tln | grep -qE ":${SSH_PORT}[[:space:]]"; then
+        log_success "sshd is listening on port ${SSH_PORT}"
     else
         log_warning "SSH connectivity test failed - manual verification required"
         echo "CRITICAL: Test SSH access before rebooting!"

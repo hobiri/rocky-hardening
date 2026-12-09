@@ -86,9 +86,25 @@ if ! id "$USER_NAME" &>/dev/null; then
 
         log_success "Added SSH public key for $USER_NAME"
     else
-        cp -r /root/.ssh "$user_home_dir/"
+        user_ssh_dir="$user_home_dir/.ssh"
 
-        log_info "Copied SSH keys from root to $USER_NAME"
+        mkdir -p "$user_ssh_dir"
+
+        # Copy only plain key lines from root's authorized_keys. Lines that carry
+        # options are skipped: the cloud-init prefix
+        #   command="echo 'Please login as the user ...';exit 142"
+        # would make every login of the new user exit immediately, and root
+        # login is disabled in step 7. Private keys / known_hosts are not copied.
+        : > "$user_ssh_dir/authorized_keys"
+        if [[ -f /root/.ssh/authorized_keys ]]; then
+            grep -E '^(ssh-|ecdsa-|sk-)' /root/.ssh/authorized_keys > "$user_ssh_dir/authorized_keys" || true
+            skipped_keys=$(grep -Evc '^(ssh-|ecdsa-|sk-|#|[[:space:]]*$)' /root/.ssh/authorized_keys || true)
+            if [[ "${skipped_keys:-0}" -gt 0 ]]; then
+                log_warning "Skipped $skipped_keys key line(s) with options in /root/.ssh/authorized_keys"
+            fi
+        fi
+
+        log_info "Copied plain SSH public keys from root to $USER_NAME"
     fi
 
     # Permissions/ownership + SELinux context (needed for homes outside /home)
