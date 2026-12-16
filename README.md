@@ -40,7 +40,7 @@ This script provides comprehensive security hardening for Rocky Linux 10 servers
 ```bash
 curl -O https://raw.githubusercontent.com/hobiri/rocky-hardening/main/install.sh
 chmod +x install.sh
-./install.sh
+./install.sh            # latest release, or pin one: ./install.sh 1.10.6
 ```
 
 2. **Run with default settings:**
