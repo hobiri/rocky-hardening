@@ -42,19 +42,41 @@ fix_ssh_home_security() {
     owner_grp="$(id -gn "$USER_NAME" 2>/dev/null || echo "$USER_GROUP")"
     chown -R "$USER_NAME:$owner_grp" "$home_dir"
 
-    # Home outside /home: register a file-context rule so the .ssh tree is
-    # labeled ssh_home_t, then relabel. semanage -a fails when the rule
-    # already exists; ignore that so the script stays idempotent.
+    # Home outside /home (e.g. /srv/<user>): the default policy labels it var_t,
+    # so sshd cannot read authorized_keys and login fails with
+    # "Permission denied (publickey)". Register file-context rules so the tree is
+    # labeled ssh_home_t, then relabel.
     if [[ "$home_dir" != /home/* ]]; then
+        # semanage is installed in step 3, i.e. AFTER this step: on minimal images
+        # it is not there yet, so install it now.
+        if ! command -v semanage >/dev/null 2>&1; then
+            dnf install -y policycoreutils-python-utils || true
+        fi
+
         if command -v semanage >/dev/null 2>&1; then
             # Escape regex metacharacters (dots) in the home path
             local home_re="${home_dir//./\\.}"
-            semanage fcontext -a -t ssh_home_t "${home_re}(/.*)?" 2>/dev/null || true
-            restorecon -R -v "$ssh_dir" 2>/dev/null || true
-            semanage fcontext -a -t ssh_home_t "${home_re}/\.ssh(/.*)?" 2>/dev/null || true
-            restorecon -R -v "$ssh_dir" 2>/dev/null || true
+            local rule
+            for rule in "${home_re}(/.*)?" "${home_re}/\.ssh(/.*)?"; do
+                # -a fails when the rule already exists: modify it instead, so
+                # re-runs stay idempotent without hiding real errors
+                semanage fcontext -a -t ssh_home_t "$rule" 2>/dev/null \
+                    || semanage fcontext -m -t ssh_home_t "$rule" \
+                    || log_warning "semanage fcontext failed for $rule"
+            done
+            restorecon -R "$home_dir" || log_warning "restorecon failed on $home_dir"
         else
-            log_warning "semanage not found: $ssh_dir may keep a wrong SELinux label"
+            log_warning "semanage not available: $ssh_dir may keep a wrong SELinux label"
+        fi
+
+        # Verify instead of assuming: a wrong label means a lockout at step 7.
+        if [[ -f "$ssh_dir/authorized_keys" ]] && command -v matchpathcon >/dev/null 2>&1; then
+            if ! matchpathcon -n "$ssh_dir/authorized_keys" | grep -q ':ssh_home_t:'; then
+                log_error "SELinux policy does not label $ssh_dir/authorized_keys as ssh_home_t: sshd would reject the key. Fix manually: semanage fcontext -a -t ssh_home_t '${home_re}/\\.ssh(/.*)?' && restorecon -Rv $ssh_dir"
+            fi
+            if selinuxenabled 2>/dev/null && ! stat -c %C "$ssh_dir/authorized_keys" | grep -q ':ssh_home_t:'; then
+                log_error "$ssh_dir/authorized_keys is not labeled ssh_home_t ($(stat -c %C "$ssh_dir/authorized_keys")). Run: restorecon -Rv $ssh_dir"
+            fi
         fi
     fi
 
@@ -86,9 +108,25 @@ if ! id "$USER_NAME" &>/dev/null; then
 
         log_success "Added SSH public key for $USER_NAME"
     else
-        cp -r /root/.ssh "$user_home_dir/"
+        user_ssh_dir="$user_home_dir/.ssh"
 
-        log_info "Copied SSH keys from root to $USER_NAME"
+        mkdir -p "$user_ssh_dir"
+
+        # Copy only plain key lines from root's authorized_keys. Lines that carry
+        # options are skipped: the cloud-init prefix
+        #   command="echo 'Please login as the user ...';exit 142"
+        # would make every login of the new user exit immediately, and root
+        # login is disabled in step 7. Private keys / known_hosts are not copied.
+        : > "$user_ssh_dir/authorized_keys"
+        if [[ -f /root/.ssh/authorized_keys ]]; then
+            grep -E '^(ssh-|ecdsa-|sk-)' /root/.ssh/authorized_keys > "$user_ssh_dir/authorized_keys" || true
+            skipped_keys=$(grep -Evc '^(ssh-|ecdsa-|sk-|#|[[:space:]]*$)' /root/.ssh/authorized_keys || true)
+            if [[ "${skipped_keys:-0}" -gt 0 ]]; then
+                log_warning "Skipped $skipped_keys key line(s) with options in /root/.ssh/authorized_keys"
+            fi
+        fi
+
+        log_info "Copied plain SSH public keys from root to $USER_NAME"
     fi
 
     # Permissions/ownership + SELinux context (needed for homes outside /home)

@@ -22,8 +22,14 @@ else
     log_info "SELinux is not enabled; skipping setenforce."
 fi
 
-sed -i 's/SELINUX=permissive/SELINUX=enforcing/' /etc/selinux/config
-sed -i 's/SELINUX=disabled/SELINUX=enforcing/' /etc/selinux/config
+# Moving from disabled to enforcing needs a full relabel at the next boot,
+# otherwise unlabeled files can prevent the system from booting.
+if grep -qE '^SELINUX=disabled' /etc/selinux/config; then
+    touch /.autorelabel
+    log_warning "SELinux was disabled: a full filesystem relabel is scheduled at next reboot (/.autorelabel)"
+fi
+
+sed -i -E 's/^SELINUX=(permissive|disabled)/SELINUX=enforcing/' /etc/selinux/config
 
 # Install SELinux tools
 dnf install -y setools-console policycoreutils-python-utils setroubleshoot-server
@@ -35,7 +41,9 @@ if command -v getenforce &>/dev/null; then
     SELINUX_STATUS=$(getenforce)
 fi
 
-if [ "$SELINUX_STATUS" != "Disabled" ]; then
+# Also run when SELinux is still disabled at runtime but configured as enforcing:
+# the SSH port must be labeled before the reboot, or sshd cannot bind it.
+if [ "$SELINUX_STATUS" != "Disabled" ] || grep -qE '^SELINUX=enforcing' /etc/selinux/config; then
     if command -v semanage &>/dev/null; then
         if ! semanage port -l | grep -E "^ssh_port_t\s+tcp\s+.*?\b$SSH_PORT\b" &>/dev/null; then
             semanage port -a -t ssh_port_t -p tcp "$SSH_PORT"

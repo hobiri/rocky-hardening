@@ -14,7 +14,7 @@
 
 set -euo pipefail
 
-VERSION="1.10.3"
+VERSION="1.10.4"
 
 # Load config and helpers once
 source ./config.sh
@@ -53,7 +53,7 @@ fi
 main() {
     # Get user input for customization
     echo
-    log_info "Starting Rocky Linux 9 hardening process..."
+    log_info "Starting Rocky Linux 10 hardening process..."
 
     check_root
 
@@ -75,9 +75,13 @@ main() {
     # Final system configuration
     log_info "Step 99: Final system configuration and cleanup"
 
-    # Set secure umask for all users
-    echo "umask 077" >> /etc/bashrc
-    echo "umask 077" >> /etc/profile
+    # Set a restrictive umask for login shells. A drop-in is idempotent (the old
+    # code appended to /etc/bashrc and /etc/profile on every run) and 027 keeps
+    # files readable by the group (e.g. web content served by another user).
+    cat > /etc/profile.d/90-hobiri-umask.sh << 'EOF'
+umask 027
+EOF
+    chmod 644 /etc/profile.d/90-hobiri-umask.sh
 
     # Update system one more time
     dnf update -y

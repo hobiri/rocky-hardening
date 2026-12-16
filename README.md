@@ -40,7 +40,7 @@ This script provides comprehensive security hardening for Rocky Linux 10 servers
 ```bash
 curl -O https://raw.githubusercontent.com/hobiri/rocky-hardening/main/install.sh
 chmod +x install.sh
-./install.sh
+./install.sh            # latest release, or pin one: ./install.sh 1.10.6
 ```
 
 2. **Run with default settings:**
@@ -305,6 +305,26 @@ sudo systemctl status crowdsec-firewall-bouncer
    # Check SELinux status
    sudo sestatus
    ```
+
+2. **`Permission denied (publickey)` when the user's home is outside `/home`** (e.g. `USER_HOME="/srv/myuser"`):
+
+   The default SELinux policy labels `/srv/...` as `var_t`, so sshd is not allowed to read
+   `authorized_keys` even though permissions and ownership are correct. The script registers the
+   right labels in step 2; if the key still gets rejected (or the user was created by hand):
+   ```bash
+   # Symptom: the label is var_t instead of ssh_home_t
+   ls -Z /srv/myuser/.ssh/authorized_keys
+
+   # Fix (dots in the path must be escaped, the rule is a regex)
+   sudo semanage fcontext -a -t ssh_home_t "/srv/myuser/\.ssh(/.*)?"
+   sudo restorecon -Rv /srv/myuser/.ssh
+
+   # Confirm the denial was SELinux
+   sudo ausearch -m avc -ts recent | grep ssh
+   ```
+   `semanage` comes from `policycoreutils-python-utils`. Releases up to 1.10.4 installed it
+   only in step 3, after the user was created, so on minimal images the label was silently
+   left wrong; re-running the script on the same host now fixes it.
 
 ## Security Considerations
 
