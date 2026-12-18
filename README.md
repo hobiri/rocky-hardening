@@ -141,6 +141,37 @@ sudo ./extras/sig-core-repo.sh
 Adds the `rocky-core-infra` repository to `/etc/yum.repos.d/rocky-core-infra.repo`,
 imports its GPG key, and refreshes the repository metadata.
 
+### ClamAV and Linux Malware Detect (maldet)
+
+```bash
+sudo ./extras/clamav-maldet.sh
+```
+
+Malware detection for uploaded files. It is not hardening in the strict sense, so it is not part
+of the main run. Works on Rocky Linux 9 and 10.
+
+- **ClamAV** from EPEL (`clamav`, `clamd`, `clamav-freshclam`): signatures are downloaded right away and
+  kept updated by `clamav-freshclam`. `clamd@scan` is enabled only with at least 2 GB of RAM
+  (`CLAMAV_DAEMON` forces it on or off); SELinux boolean `antivirus_can_scan_system` is enabled with it.
+- **maldet** from the GitHub release, installed only if its SHA-256 matches the value pinned in the script.
+  The `maldetect-current` archive of rfxn.com is deliberately not used (its published checksum did not
+  match the file). maldet's own self-update is disabled so the pinned code is what runs; malware
+  signatures still update daily from cron. To upgrade maldet, set `MALDET_VERSION` and
+  `MALDET_SHA256` in `config.sh` and run the script again.
+- **Real-time monitor** (`maldet.service`, inotify) on `/var/sftp` and `/var/www` when they exist;
+  change it with `MALDET_MONITOR_PATHS`.
+- **Alert only by default.** Quarantine is off (`MALDET_QUARANTINE="1"` enables it) so a false positive
+  never removes a file on its own. Hits are written to `/var/log/maldet/event_log`; set `MALDET_EMAIL`
+  for email alerts (the host needs a working MTA).
+
+Optional variables are documented, commented out, in `config.sh`. The script can be run again safely.
+
+```bash
+sudo maldet -a /var/sftp          # scan a path now
+sudo tail -f /var/log/maldet/event_log
+sudo systemctl status clamav-freshclam clamd@scan maldet
+```
+
 ## Post-Installation Steps
 
 ### 1. Verify SSH Access
