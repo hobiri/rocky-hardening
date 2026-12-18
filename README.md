@@ -158,8 +158,11 @@ of the main run. Works on Rocky Linux 9 and 10.
   match the file). maldet's own self-update is disabled so the pinned code is what runs; malware
   signatures still update daily from cron. To upgrade maldet, set `MALDET_VERSION` and
   `MALDET_SHA256` in `config.sh` and run the script again.
-- **Real-time monitor** (`maldet.service`, inotify) on `/var/sftp` and `/var/www` when they exist;
-  change it with `MALDET_MONITOR_PATHS`.
+- **Daily scan from cron, no real-time monitor** (no inotify, no `maldet.service`). `/etc/cron.daily/maldet`
+  updates the signatures and scans maldet's standard web directories (`/var/www`, `public_html`); the
+  script adds `/var/sftp` through maldet's `cron/custom.cron` hook (change it with `MALDET_SCAN_PATHS`).
+  Each run covers files changed in the last day, so run one full scan after installing:
+  `sudo maldet -b -a /var/sftp`.
 - **Alert only by default.** Quarantine is off (`MALDET_QUARANTINE="1"` enables it) so a false positive
   never removes a file on its own. Hits are written to `/var/log/maldet/event_log`; set `MALDET_EMAIL`
   for email alerts (the host needs a working MTA).
@@ -167,9 +170,9 @@ of the main run. Works on Rocky Linux 9 and 10.
 Optional variables are documented, commented out, in `config.sh`. The script can be run again safely.
 
 ```bash
-sudo maldet -a /var/sftp          # scan a path now
+sudo maldet -a /var/sftp          # scan a path now (add -b to run in background)
 sudo tail -f /var/log/maldet/event_log
-sudo systemctl status clamav-freshclam clamd@scan maldet
+sudo systemctl status clamav-freshclam clamd@scan
 ```
 
 ## Post-Installation Steps

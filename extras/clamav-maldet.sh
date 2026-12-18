@@ -15,6 +15,7 @@ source "${SCRIPT_DIR}/helpers.sh"
 # Extra: ClamAV antivirus + Linux Malware Detect (maldet)
 # Not hardening in the strict sense: it adds malware detection for the files
 # users upload (e.g. SFTP). Works on Rocky Linux 9 and 10.
+# maldet runs from cron once a day: no inotify real-time monitor.
 log_info "Extra: Installing ClamAV and Linux Malware Detect (maldet)"
 
 check_root
@@ -32,7 +33,7 @@ MALDET_URL="https://github.com/rfxn/linux-malware-detect/releases/download/v${MA
 
 MALDET_EMAIL="${MALDET_EMAIL:-}"                          # alert address (needs a working MTA); empty = no email
 MALDET_QUARANTINE="${MALDET_QUARANTINE:-0}"               # 1 = move detected files to quarantine (default: alert only)
-MALDET_MONITOR_PATHS="${MALDET_MONITOR_PATHS:-/var/sftp /var/www}"  # real-time (inotify) paths, existing ones only
+MALDET_SCAN_PATHS="${MALDET_SCAN_PATHS:-/var/sftp}"       # scanned daily IN ADDITION to maldet's own web dirs (/var/www, public_html)
 CLAMAV_DAEMON="${CLAMAV_DAEMON:-auto}"                    # auto = clamd only with >= 2 GB RAM, 1 = always, 0 = never
 
 if [[ -n "$MALDET_EMAIL" && ! "$MALDET_EMAIL" =~ ^[A-Za-z0-9._%+@,-]+$ ]]; then
@@ -41,6 +42,10 @@ fi
 if [[ "$MALDET_QUARANTINE" != "0" && "$MALDET_QUARANTINE" != "1" ]]; then
     log_error "MALDET_QUARANTINE must be 0 or 1"
 fi
+for path in $MALDET_SCAN_PATHS; do
+    # The list is written to a cron script and comma-joined: keep paths simple
+    [[ "$path" =~ ^/[A-Za-z0-9_./-]*$ ]] || log_error "Invalid path in MALDET_SCAN_PATHS: $path"
+done
 
 # ---------------------------------------------------------------------------
 # 1. ClamAV
@@ -95,11 +100,8 @@ log_success "ClamAV installed"
 log_info "Installing Linux Malware Detect ${MALDET_VERSION}"
 
 # cronie runs the daily scan and signature updates
-dnf install -y cronie perl tar logrotate curl
+dnf install -y cronie tar logrotate curl
 systemctl enable --now crond
-
-# Needed only by the real-time monitor
-dnf install -y inotify-tools || log_warning "inotify-tools not available: real-time monitoring will be skipped"
 
 MALDET_BIN="/usr/local/maldetect/maldet"
 
@@ -150,27 +152,43 @@ if [[ -n "$MALDET_EMAIL" ]]; then
     log_warning "Email alerts need a working MTA/mail command on this host"
 fi
 
-# Real-time monitoring of the configured paths (only those that exist)
-MONITOR_FILE="/usr/local/maldetect/monitor_paths"
-: > "$MONITOR_FILE"
-for path in $MALDET_MONITOR_PATHS; do
+# No real-time monitor: the installer enables maldet.service, which would only
+# watch paths when default_monitor_mode is set. Keep it off.
+set_maldet_opt default_monitor_mode ""
+systemctl disable --now maldet.service >/dev/null 2>&1 || true
+
+# Daily scan from cron. /etc/cron.daily/maldet already updates signatures and
+# scans the standard web directories (/var/www, public_html) when
+# cron_daily_scan=1. Extra paths (the SFTP area) go through maldet's custom
+# cron hook, sourced at the end of cron.daily.
+set_maldet_opt cron_daily_scan 1
+
+CUSTOM_CRON="/usr/local/maldetect/cron/custom.cron"
+scan_list=""
+for path in $MALDET_SCAN_PATHS; do
     if [[ -d "$path" ]]; then
-        echo "$path" >> "$MONITOR_FILE"
+        scan_list+="${scan_list:+,}${path}"
     else
-        log_info "Monitor path $path does not exist: skipped"
+        log_info "Scan path $path does not exist: skipped"
     fi
 done
 
-if [[ -s "$MONITOR_FILE" ]] && command -v inotifywait >/dev/null 2>&1; then
-    set_maldet_opt default_monitor_mode "$MONITOR_FILE"
-    systemctl enable maldet.service
-    systemctl restart maldet.service
-    log_success "maldet real-time monitor watching: $(paste -sd' ' "$MONITOR_FILE")"
+mkdir -p "$(dirname "$CUSTOM_CRON")"
+if [[ -n "$scan_list" ]]; then
+    # scan_days (default 1) is defined by cron.daily: only files changed since the last run
+    cat > "$CUSTOM_CRON" << EOF
+# Managed by rocky-hardening extras/clamav-maldet.sh
+# Sourced at the end of /etc/cron.daily/maldet
+${MALDET_BIN} -b -r ${scan_list} \${scan_days:-1} >> /dev/null 2>&1
+EOF
+    log_success "Daily maldet scan also covers: ${scan_list//,/ }"
 else
-    log_warning "Real-time monitor not started (no existing path in MALDET_MONITOR_PATHS, or inotify-tools missing)"
+    rm -f "$CUSTOM_CRON"
+    log_warning "No existing path in MALDET_SCAN_PATHS: only maldet's standard web directories are scanned daily"
 fi
 
 log_success "ClamAV and maldet configured"
-log_info "Scan a path:        maldet -a /path/to/scan"
-log_info "Events and hits:    tail -f /var/log/maldet/event_log"
 log_info "Daily scan and signature updates run from cron (/etc/cron.daily/maldet)"
+log_info "The daily run scans files changed in the last day: run a first full scan once:"
+log_info "  maldet -b -a /var/sftp        (background, see: maldet --report list)"
+log_info "Events and hits:    tail -f /var/log/maldet/event_log"

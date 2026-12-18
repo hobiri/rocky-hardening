@@ -13,7 +13,7 @@ SFTP_USERS_GROUP="sftp-users"   # Group for SFTP users
 # Optional: extras/clamav-maldet.sh (ClamAV + Linux Malware Detect)
 #MALDET_EMAIL=""                            # Alert address (needs a working MTA). Empty: no email
 #MALDET_QUARANTINE="0"                      # "1" moves detected files to quarantine (default: alert only)
-#MALDET_MONITOR_PATHS="/var/sftp /var/www"  # Real-time (inotify) paths, only existing ones are used
+#MALDET_SCAN_PATHS="/var/sftp"             # Scanned daily in addition to maldet's web dirs (/var/www, public_html)
 #CLAMAV_DAEMON="auto"                       # auto: clamd only with >= 2 GB RAM, "1" always, "0" never
 
 # Logging
