@@ -147,33 +147,31 @@ imports its GPG key, and refreshes the repository metadata.
 sudo ./extras/clamav-maldet.sh
 ```
 
-Malware detection for uploaded files. It is not hardening in the strict sense, so it is not part
-of the main run. Works on Rocky Linux 9 and 10.
+Installs the malware scanners and **nothing else**. It is not hardening in the strict sense, so it is
+not part of the main run. Works on Rocky Linux 9 and 10.
 
-- **ClamAV** from EPEL (`clamav`, `clamd`, `clamav-freshclam`): signatures are downloaded right away and
-  kept updated by `clamav-freshclam`. `clamd@scan` is enabled only with at least 2 GB of RAM
-  (`CLAMAV_DAEMON` forces it on or off); SELinux boolean `antivirus_can_scan_system` is enabled with it.
-- **maldet** from the GitHub release, installed only if its SHA-256 matches the value pinned in the script.
-  The `maldetect-current` archive of rfxn.com is deliberately not used (its published checksum did not
-  match the file). maldet's own self-update is disabled so the pinned code is what runs; malware
-  signatures still update daily from cron. To upgrade maldet, set `MALDET_VERSION` and
-  `MALDET_SHA256` in `config.sh` and run the script again.
-- **Daily scan from cron, no real-time monitor** (no inotify, no `maldet.service`). `/etc/cron.daily/maldet`
-  updates the signatures and scans maldet's standard web directories (`/var/www`, `public_html`); the
-  script adds `/var/sftp` through maldet's `cron/custom.cron` hook (change it with `MALDET_SCAN_PATHS`).
-  Each run covers files changed in the last day, so run one full scan after installing:
-  `sudo maldet -b -a /var/sftp`.
-- **Alert only by default.** Quarantine is off (`MALDET_QUARANTINE="1"` enables it) so a false positive
-  never removes a file on its own. Hits are written to `/var/log/maldet/event_log`; set `MALDET_EMAIL`
-  for email alerts (the host needs a working MTA).
+- **No daemon, no cron job.** Nothing is enabled, started or scheduled, and no configuration is changed.
+  maldet's own installer enables a systemd service and creates four cron jobs (daily scan, 6-hourly
+  signature update, weekly watchdog, a 5-minute helper); the script removes them right after the install.
+  Re-running it on an installed version does not touch the system again.
+- **ClamAV** from EPEL (`clamav`, `clamav-freshclam`: the `clamscan` and `freshclam` commands). There is no
+  `clamd`, and `clamav-freshclam.service` stays disabled. EPEL is added and CRB is enabled to satisfy
+  dependencies.
+- **maldet** from the GitHub release, installed only if its SHA-256 matches the value pinned in the script
+  (set `MALDET_VERSION` and `MALDET_SHA256` in `config.sh` to use another release). The
+  `maldetect-current` archive of rfxn.com is deliberately not used: its published checksum did not match
+  the file. maldet's installer downloads the malware signatures once while installing.
 
-Optional variables are documented, commented out, in `config.sh`. The script can be run again safely.
+Everything is then run by hand:
 
 ```bash
-sudo maldet -a /var/sftp          # scan a path now (add -b to run in background)
-sudo tail -f /var/log/maldet/event_log
-sudo systemctl status clamav-freshclam clamd@scan
+sudo freshclam                  # update the ClamAV signatures
+sudo maldet -u                  # update the maldet signatures
+sudo maldet -a /var/sftp        # scan a path (add -b to run in background)
+sudo tail /var/log/maldet/event_log   # detections
 ```
+
+Without cron, signatures are never refreshed on their own: update them before each scan.
 
 ## Post-Installation Steps
 
