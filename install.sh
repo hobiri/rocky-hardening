@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-DEFAULT_VERSION="1.10.6"
+DEFAULT_VERSION="1.10.7"
 
 usage() {
     echo "Usage: $0 [VERSION]"
