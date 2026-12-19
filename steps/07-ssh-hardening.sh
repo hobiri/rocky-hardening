@@ -20,6 +20,12 @@ groupadd -g 9999 "$SSH_USERS_GROUP" 2>/dev/null || true
 groupadd -g 9998 "$SFTP_USERS_GROUP" 2>/dev/null || true
 usermod -aG "$SSH_USERS_GROUP" "$USER_NAME"
 
+# Base directory of the SFTP chroots (ChrootDirectory /var/sftp/%u). sshd
+# requires every path component of a chroot to be owned by root and not
+# writable by group/others, otherwise the login fails with
+# "bad ownership or modes for chroot directory".
+install -d -m 755 -o root -g root /var/sftp
+
 # Refuse to continue if the admin user has no usable key: password
 # authentication and root login are about to be disabled.
 ssh_user_home="$(getent passwd "$USER_NAME" | cut -d: -f6)"
