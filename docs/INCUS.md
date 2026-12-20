@@ -28,11 +28,35 @@ Environment variables, set on the command line (`sudo INCUS_VMS=1 ./extras/incus
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `INCUS_VMS` | `0` | `1` also installs `qemu-kvm` (and `incus-agent` if packaged) so VMs can run |
-| `INCUS_INIT` | `1` | `1` runs `incus admin init --minimal` when the bridge does not exist yet. Use `0` to initialize by hand (custom storage, networks) |
+| `INCUS_INIT` | `1` | `1` initializes Incus if it is not initialized yet (`--minimal`, or the preseed below). Use `0` to initialize by hand |
+| `INCUS_PRESEED` | empty | Path of a YAML preseed file: Incus is initialized with `incus admin init --preseed` instead of `--minimal` |
 | `INCUS_ADD_USER` | `0` | `1` adds `USER_NAME` (from `config.sh`) to `incus-admin`. See [Access control](#access-control) |
-| `INCUS_BRIDGE_NAME` | `incusbr0` | Bridge opened in the firewall |
+| `INCUS_BRIDGE_NAME` | auto | Bridge(s) opened in the firewall, space separated. Default: every managed bridge found after the init, else `incusbr0` |
 
 The script is idempotent: running it again is safe.
+
+## Custom initialization with a preseed
+
+For non-default storage, subnets or several networks, give the script a
+[preseed](https://linuxcontainers.org/incus/docs/main/howto/initialize/#non-interactive-configuration):
+
+```bash
+cp extras/incus-preseed.example.yaml my-preseed.yaml && chmod 600 my-preseed.yaml
+vi my-preseed.yaml
+sudo INCUS_PRESEED=$PWD/my-preseed.yaml ./extras/incus.sh
+```
+
+- The preseed is applied **only if Incus is not initialized yet** (no storage pool and no `incusbr0`).
+  On an initialized server the script skips it and says so; change an existing setup with the `incus`
+  commands instead.
+- Every managed bridge the preseed creates is detected and opened in the firewall. To open only some,
+  set `INCUS_BRIDGE_NAME="br-a br-b"`.
+- Do not put `core.https_address` in the preseed unless you also open that port in step 08: the
+  firewall would block it, and exposing the API is a deliberate decision (see
+  [Access control](#access-control)).
+- A preseed can contain secrets; the script warns if the file is world-readable.
+- The example file [`extras/incus-preseed.example.yaml`](../extras/incus-preseed.example.yaml) is
+  equivalent to `--minimal`, with a fixed subnet.
 
 ## What the script does
 
@@ -46,7 +70,7 @@ The script is idempotent: running it again is safe.
    production-setup guide (inotify, keyring, ARP/NDP table size, `vm.max_map_count`...). None of these keys
    are set by the hardening, so nothing is overridden.
 4. **Service.** Enables and restarts `incus.socket` and `incus.service`, then (default) runs
-   `incus admin init --minimal`: a `dir` storage pool in `/var/lib/incus`, a NAT bridge `incusbr0`, and the
+   `incus admin init --minimal` (or `--preseed`, see above): a `dir` storage pool in `/var/lib/incus`, a NAT bridge `incusbr0`, and the
    local unix socket only. **Nothing listens on the network.** IPv6 on the bridge is turned off unless
    `IPV6="1"` in `config.sh`.
 5. **Hardening integration.** Sets `INCUS_BRIDGES="incusbr0"` in `config.sh` (a backup is kept) and

@@ -1,0 +1,36 @@
+# Example preseed for extras/incus.sh:
+#   sudo INCUS_PRESEED=extras/incus-preseed.example.yaml ./extras/incus.sh
+# Same result as "incus admin init --minimal": dir pool, NAT bridge, no network API.
+# Copy it and adapt it (storage driver, bridge name, subnets). The bridge name must
+# be at most 15 characters. Keep the file chmod 600 if you add secrets.
+# Reference: https://linuxcontainers.org/incus/docs/main/howto/initialize/#non-interactive-configuration
+
+config: {}
+
+networks:
+  - name: incusbr0
+    type: bridge
+    config:
+      ipv4.address: 10.10.10.1/24
+      ipv4.nat: "true"
+      # IPv6 is disabled system-wide by the hardening unless IPV6="1" in config.sh
+      ipv6.address: none
+
+storage_pools:
+  - name: default
+    driver: dir
+    config:
+      source: /var/lib/incus/storage-pools/default
+
+profiles:
+  - name: default
+    description: Default profile
+    devices:
+      eth0:
+        name: eth0
+        network: incusbr0
+        type: nic
+      root:
+        path: /
+        pool: default
+        type: disk

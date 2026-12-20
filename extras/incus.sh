@@ -26,19 +26,37 @@ source "${SCRIPT_DIR}/helpers.sh"
 #
 # Options (environment variables; override on the command line):
 #   INCUS_VMS=1        also install qemu-kvm and the agent so VMs can run (default: 0)
-#   INCUS_INIT=1       run "incus admin init --minimal" when Incus is not initialized (default: 1)
+#   INCUS_INIT=1       initialize Incus when it is not initialized yet (default: 1)
+#   INCUS_PRESEED=FILE initialize with "incus admin init --preseed" from this YAML file instead
+#                      of --minimal (see extras/incus-preseed.example.yaml)
 #   INCUS_ADD_USER=0   add $USER_NAME to incus-admin (default: 0). Members are ROOT-EQUIVALENT.
-#   INCUS_BRIDGE_NAME  bridge to open in the firewall (default: incusbr0)
+#   INCUS_BRIDGE_NAME  bridge(s) to open in the firewall, space separated. Default: every
+#                      managed bridge found after the initialization, else incusbr0
 INCUS_VMS="${INCUS_VMS:-0}"
 INCUS_INIT="${INCUS_INIT:-1}"
 INCUS_ADD_USER="${INCUS_ADD_USER:-0}"
-INCUS_BRIDGE_NAME="${INCUS_BRIDGE_NAME:-incusbr0}"
+INCUS_PRESEED="${INCUS_PRESEED:-}"
+INCUS_BRIDGE_NAME="${INCUS_BRIDGE_NAME:-}"
 
 log_info "Extra: Installing Incus"
 
 check_root
 
-[[ "$INCUS_BRIDGE_NAME" =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || log_error "Invalid INCUS_BRIDGE_NAME: '$INCUS_BRIDGE_NAME'"
+validate_bridges() {
+    local br
+    for br in $1; do
+        [[ "$br" =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || log_error "Invalid bridge name: '$br'"
+    done
+}
+validate_bridges "$INCUS_BRIDGE_NAME"
+
+if [[ -n "$INCUS_PRESEED" ]]; then
+    [[ -f "$INCUS_PRESEED" && -r "$INCUS_PRESEED" ]] || log_error "INCUS_PRESEED file not found or not readable: $INCUS_PRESEED"
+    # A preseed can hold secrets (trust password, certificates): warn if others can read it
+    if [[ -n "$(find "$INCUS_PRESEED" -perm /o+r -print 2>/dev/null)" ]]; then
+        log_warning "$INCUS_PRESEED is world-readable: chmod 600 it if it contains secrets"
+    fi
+fi
 
 # ---------------------------------------------------------------------------
 # 1. Repositories and packages
@@ -137,19 +155,32 @@ done
 incus info >/dev/null 2>&1 || log_error "Incus did not start: see 'journalctl -u incus'"
 
 if [[ "$INCUS_INIT" == "1" ]]; then
-    if incus network show "$INCUS_BRIDGE_NAME" >/dev/null 2>&1; then
-        log_info "Network $INCUS_BRIDGE_NAME already exists: skipping init"
+    # A preseed (or --minimal) on an initialized server would clash with what exists
+    if [[ -n "$(incus storage list --format csv 2>/dev/null)" ]] || incus network show incusbr0 >/dev/null 2>&1; then
+        log_info "Incus is already initialized (storage pool or incusbr0 exists): skipping init"
+    elif [[ -n "$INCUS_PRESEED" ]]; then
+        incus admin init --preseed < "$INCUS_PRESEED"
+        log_success "Incus initialized from preseed $INCUS_PRESEED"
     else
         # --minimal: dir storage pool on /var/lib/incus, NAT bridge, local unix socket only
         # (nothing listens on the network).
         incus admin init --minimal
         if [[ "${IPV6:-0}" != "1" ]]; then
             # IPv6 is disabled system-wide by step 04
-            incus network set "$INCUS_BRIDGE_NAME" ipv6.address none 2>/dev/null || true
+            incus network set incusbr0 ipv6.address none 2>/dev/null || true
         fi
-        log_success "Incus initialized (bridge: $INCUS_BRIDGE_NAME)"
+        log_success "Incus initialized (bridge: incusbr0)"
     fi
 fi
+
+# Bridges to open in the firewall: explicit setting, else every managed bridge, else incusbr0
+if [[ -z "$INCUS_BRIDGE_NAME" ]]; then
+    INCUS_BRIDGE_NAME="$(incus network list --format csv --columns nmt 2>/dev/null \
+        | awk -F, '$2=="YES" && $3=="bridge" {printf "%s ", $1}' | sed 's/ $//')"
+    INCUS_BRIDGE_NAME="${INCUS_BRIDGE_NAME:-incusbr0}"
+    validate_bridges "$INCUS_BRIDGE_NAME"
+fi
+log_info "Bridge(s) to open in the firewall: $INCUS_BRIDGE_NAME"
 
 # ---------------------------------------------------------------------------
 # 5. Let the hardening know about the bridge, then re-apply the affected steps

@@ -178,6 +178,7 @@ Without cron, signatures are never refreshed on their own: update them before ea
 ```bash
 sudo ./extras/incus.sh                       # containers
 sudo INCUS_VMS=1 ./extras/incus.sh           # containers and virtual machines
+sudo INCUS_PRESEED=my-preseed.yaml ./extras/incus.sh   # custom init, see the guide
 ```
 
 Installs [Incus](https://linuxcontainers.org/incus/) and makes it work on a hardened host. Two of the
