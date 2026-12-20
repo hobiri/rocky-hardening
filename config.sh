@@ -9,6 +9,9 @@ SSH_PORT="2222"                 # Default SSH port
 SSH_USERS_GROUP="ssh-users"     # Group for SSH users
 SFTP_USERS_GROUP="sftp-users"   # Group for SFTP users
 #UNPRIVILEGED_PORT_START="80"   # Unprivileged port start (default: 80)
+#INCUS_BRIDGES="incusbr0"       # Incus bridge(s), space separated. Empty (default) = no Incus support.
+                                # When set, step 04 enables IP forwarding and step 08 opens the
+                                # firewall for the bridge(s). Written by extras/incus.sh.
 
 # Logging
 # Exported so every step (a separate process) shares one timestamp: a single log

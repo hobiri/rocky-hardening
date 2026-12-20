@@ -173,6 +173,19 @@ sudo tail /var/log/maldet/event_log   # detections
 
 Without cron, signatures are never refreshed on their own: update them before each scan.
 
+### Incus (system containers and VMs)
+
+```bash
+sudo ./extras/incus.sh                       # containers
+sudo INCUS_VMS=1 ./extras/incus.sh           # containers and virtual machines
+```
+
+Installs [Incus](https://linuxcontainers.org/incus/) and makes it work on a hardened host. Two of the
+hardening defaults get in its way (IP forwarding is off, and the firewall drops forwarded and bridge
+traffic), so the script also sets `INCUS_BRIDGES` in `config.sh` and re-applies steps 04 and 08. Both steps
+are unchanged when `INCUS_BRIDGES` is empty (the default), so existing installations behave exactly as
+before. Full guide, options and troubleshooting: **[docs/INCUS.md](docs/INCUS.md)**.
+
 ## Post-Installation Steps
 
 ### 1. Verify SSH Access
@@ -419,6 +432,9 @@ myuser hard nproc 500
 This project is licensed under the MIT License - see the LICENSE file for details.
 
 ## Changelog
+
+### Unreleased
+- New extra `extras/incus.sh` and guide `docs/INCUS.md`; optional `INCUS_BRIDGES` setting in `config.sh` (steps 04 and 08, no change when empty)
 
 ### Version 1.10
 - Rocky Linux 10 compatibility

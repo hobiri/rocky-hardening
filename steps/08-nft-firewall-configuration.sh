@@ -28,6 +28,34 @@ else
     NFT_ND_RULE='# IPv6 disabled: no neighbor discovery rule needed'
 fi
 
+# Optional: Incus bridges (config.sh: INCUS_BRIDGES). Empty by default, in which
+# case the generated ruleset is exactly the same as before.
+NFT_INCUS_INPUT=''
+NFT_INCUS_FORWARD=''
+if [[ -n "${INCUS_BRIDGES:-}" ]]; then
+    NFT_INCUS_INPUT=''
+    NFT_INCUS_FORWARD=''
+    for br in $INCUS_BRIDGES; do
+        # The name ends up inside the ruleset: accept interface names only
+        [[ "$br" =~ ^[A-Za-z0-9_.-]{1,15}$ ]] || log_error "Invalid bridge name in INCUS_BRIDGES: '$br'"
+        # iifname/oifname match by NAME at packet time (iif/oif need the interface
+        # to exist when the rules load, which breaks at boot before Incus starts)
+        NFT_INCUS_INPUT+="
+        # Incus bridge $br: DHCPv4/DHCPv6, DNS and ICMP/ICMPv6 from the guests to the host
+        iifname \"$br\" meta l4proto { icmp, icmpv6 } accept
+        iifname \"$br\" udp dport { 53, 67, 547 } accept
+        iifname \"$br\" tcp dport 53 accept
+"
+        NFT_INCUS_FORWARD+="
+        # Incus bridge $br: guests may go out; only replies and DNAT'ed (Incus proxy/forward) traffic may come in
+        iifname \"$br\" accept
+        oifname \"$br\" ct state established,related accept
+        oifname \"$br\" ct status dnat accept
+"
+    done
+    log_info "Firewall: allowing Incus bridge(s): $INCUS_BRIDGES"
+fi
+
 # Create nftables configuration
 cat > /etc/nftables/hobiri-security.nft << EOF
 #!/usr/sbin/nft -f
@@ -64,12 +92,14 @@ table inet hobiri {
         # Allow HTTP/HTTPS
         tcp dport { 80, 443 } accept
 
+        $NFT_INCUS_INPUT
         # Log dropped packets (uncomment if needed)
         # log prefix "[nftables] Dropped: " level info
     }
 
     chain forward {
         type filter hook forward priority 0; policy drop;
+        $NFT_INCUS_FORWARD
     }
 
     chain output {
