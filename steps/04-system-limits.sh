@@ -43,12 +43,12 @@ EOF
 # Packet forwarding stays off unless an Incus bridge is configured (config.sh:
 # INCUS_BRIDGES): containers reach the network through the host, which routes.
 if [[ -n "${INCUS_BRIDGES:-}" ]]; then
-    FORWARD4=1
-    FORWARD6=1
+    FORWARD_IPV4=1
+    FORWARD_IPV6=1
     log_info "Incus bridge(s) configured (${INCUS_BRIDGES}): enabling packet forwarding"
 else
-    FORWARD4=0
-    FORWARD6=0
+    FORWARD_IPV4=0
+    FORWARD_IPV6=0
 fi
 
 cat > /etc/sysctl.d/90-hobiri-security.conf << EOF
@@ -71,7 +71,7 @@ net.ipv4.tcp_synack_retries = 2
 net.ipv4.tcp_syn_retries = 5
 net.ipv4.tcp_fin_timeout = 15
 net.ipv4.tcp_max_tw_buckets = 1440000
-net.ipv4.ip_forward = ${FORWARD4}
+net.ipv4.ip_forward = ${FORWARD_IPV4}
 net.ipv4.conf.all.secure_redirects = 0
 net.ipv4.conf.default.secure_redirects = 0
 net.ipv4.conf.default.accept_redirects = 0
@@ -88,12 +88,12 @@ fi
 
 # Handle IPv6 disabling based on config.sh
 if [[ "${IPV6:-0}" == "0" ]]; then
-    echo "net.ipv6.conf.all.forwarding = ${FORWARD6}" >> /etc/sysctl.d/90-hobiri-security.conf
+    echo "net.ipv6.conf.all.forwarding = ${FORWARD_IPV6}" >> /etc/sysctl.d/90-hobiri-security.conf
     echo 'net.ipv6.conf.all.disable_ipv6 = 1' >> /etc/sysctl.d/90-hobiri-security.conf
     echo 'net.ipv6.conf.default.disable_ipv6 = 1' >> /etc/sysctl.d/90-hobiri-security.conf
     echo 'net.ipv6.conf.lo.disable_ipv6 = 1' >> /etc/sysctl.d/90-hobiri-security.conf
 else
-    echo "net.ipv6.conf.all.forwarding = ${FORWARD6}" >> /etc/sysctl.d/90-hobiri-security.conf
+    echo "net.ipv6.conf.all.forwarding = ${FORWARD_IPV6}" >> /etc/sysctl.d/90-hobiri-security.conf
     echo 'net.ipv6.conf.all.disable_ipv6 = 0' >> /etc/sysctl.d/90-hobiri-security.conf
     echo 'net.ipv6.conf.default.disable_ipv6 = 0' >> /etc/sysctl.d/90-hobiri-security.conf
     echo 'net.ipv6.conf.lo.disable_ipv6 = 0' >> /etc/sysctl.d/90-hobiri-security.conf
