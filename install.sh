@@ -1,11 +1,11 @@
 #!/bin/bash
 set -e
 
-DEFAULT_VERSION="1.10.7"
+DEFAULT_VERSION="1.10.8"
 
 usage() {
     echo "Usage: $0 [VERSION]"
-    echo "  VERSION  release tag to install (default: ${DEFAULT_VERSION}), e.g. $0 1.10.6"
+    echo "  VERSION  release tag to install (default: ${DEFAULT_VERSION}), e.g. $0 1.10.8"
 }
 
 case "${1:-}" in
@@ -16,7 +16,7 @@ VERSION="${1:-$DEFAULT_VERSION}"
 
 # The version ends up in a URL and in file paths (rm, cd): accept release tags only
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc[0-9]+)?$ ]]; then
-    echo "Error: invalid version '$VERSION' (expected e.g. 1.10.6)" >&2
+    echo "Error: invalid version '$VERSION' (expected e.g. 1.10.8)" >&2
     usage >&2
     exit 1
 fi
