@@ -177,6 +177,14 @@ fi
 if [[ -z "$INCUS_BRIDGE_NAME" ]]; then
     INCUS_BRIDGE_NAME="$(incus network list --format csv --columns nmt 2>/dev/null \
         | awk -F, '$2=="YES" && $3=="bridge" {printf "%s ", $1}' | sed 's/ $//')"
+    # Bridges matching INCUS_ISOLATED_PREFIX (config.sh) are handled by their own rules
+    if [[ -n "${INCUS_ISOLATED_PREFIX:-}" ]]; then
+        shared=""
+        for br in $INCUS_BRIDGE_NAME; do
+            [[ "$br" == "$INCUS_ISOLATED_PREFIX"* ]] || shared+="$br "
+        done
+        INCUS_BRIDGE_NAME="${shared% }"
+    fi
     INCUS_BRIDGE_NAME="${INCUS_BRIDGE_NAME:-incusbr0}"
     validate_bridges "$INCUS_BRIDGE_NAME"
 fi

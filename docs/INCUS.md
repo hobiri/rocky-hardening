@@ -107,6 +107,32 @@ INCUS_BRIDGES="incusbr0"          # space separated, e.g. "incusbr0 incusbr1"
 - Names are matched at packet time (`iifname`), so the ruleset loads fine at boot even though the bridge
   only appears when Incus starts.
 
+### Isolated bridges (one per worker): `INCUS_ISOLATED_PREFIX`
+
+`INCUS_BRIDGES` lists bridges by exact name and lets them all reach each other through the host
+(the first matching `accept` wins, whatever the output interface). To give each worker or tenant its own
+network that **cannot** reach the others, use a name prefix instead:
+
+```bash
+INCUS_ISOLATED_PREFIX="br-"       # matches br-tzk, br-cnm, ...
+```
+
+- Any bridge whose name starts with the prefix is isolated: it can reach the host (DHCP, DNS, ICMP) and
+  the internet, receives replies and DNAT'ed (port forward) traffic, and **nothing else**. Traffic between
+  two isolated bridges, or between an isolated bridge and a bridge in `INCUS_BRIDGES`, is dropped (the drop
+  rules come first in the forward chain).
+- New bridges that match the prefix work **immediately**, with no change to the firewall and no
+  re-run of step 08 (the match is a name wildcard evaluated at packet time).
+- Set it in `config.sh` before creating the bridges. Step 04 enables forwarding when either
+  `INCUS_BRIDGES` or `INCUS_ISOLATED_PREFIX` is set.
+- A bridge listed in `INCUS_BRIDGES` must **not** start with the prefix: step 08 stops with an error.
+  `extras/incus.sh` leaves prefixed bridges out of the list it writes automatically.
+- Choose the prefix with care: **Docker names its bridges `br-<hash>`**, so `br-` would also match them.
+  Use something like `wk-` on hosts that also run Docker. At most 10 characters, letters, digits, `_.-`.
+- Empty (default): no extra rules, ruleset identical to previous versions.
+- Isolation applies to routed (IP) traffic between bridges. Instances in the *same* bridge can still
+  talk to each other; use Incus network ACLs or one bridge per worker for that.
+
 Traffic from containers **to the host** is limited to DHCP, DNS and ICMP. Containers cannot reach host
 services such as SSH or HTTP through the bridge unless you add rules for them.
 

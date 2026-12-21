@@ -32,6 +32,7 @@ fi
 # case the generated ruleset is exactly the same as before.
 NFT_INCUS_INPUT=''
 NFT_INCUS_FORWARD=''
+NFT_INCUS_ISOLATION=''
 if [[ -n "${INCUS_BRIDGES:-}" ]]; then
     NFT_INCUS_INPUT=''
     NFT_INCUS_FORWARD=''
@@ -54,6 +55,43 @@ if [[ -n "${INCUS_BRIDGES:-}" ]]; then
 "
     done
     log_info "Firewall: allowing Incus bridge(s): $INCUS_BRIDGES"
+fi
+
+# Optional: isolated Incus bridges, matched by name prefix (config.sh:
+# INCUS_ISOLATED_PREFIX). Each one can reach the host (DHCP/DNS) and the internet,
+# but never another isolated bridge nor a bridge listed in INCUS_BRIDGES.
+if [[ -n "${INCUS_ISOLATED_PREFIX:-}" ]]; then
+    [[ "$INCUS_ISOLATED_PREFIX" =~ ^[A-Za-z0-9_.-]{1,10}$ ]] \
+        || log_error "Invalid INCUS_ISOLATED_PREFIX: '$INCUS_ISOLATED_PREFIX'"
+    p="${INCUS_ISOLATED_PREFIX}*"
+    for br in ${INCUS_BRIDGES:-}; do
+        [[ "$br" == "$INCUS_ISOLATED_PREFIX"* ]] \
+            && log_error "Bridge '$br' in INCUS_BRIDGES matches INCUS_ISOLATED_PREFIX '$INCUS_ISOLATED_PREFIX': it would be isolated from itself"
+    done
+    # The trailing * is nft's interface-name wildcard
+    NFT_INCUS_INPUT+="
+        # Isolated Incus bridges ($p): DHCP, DNS and ICMP to the host only
+        iifname \"$p\" meta l4proto { icmp, icmpv6 } accept
+        iifname \"$p\" udp dport { 53, 67, 547 } accept
+        iifname \"$p\" tcp dport 53 accept
+"
+    # Must come first in the forward chain: the first matching rule wins
+    NFT_INCUS_ISOLATION="
+        # Isolated Incus bridges ($p): never between two of them, nor with the shared bridges
+        iifname \"$p\" oifname \"$p\" drop
+"
+    for br in ${INCUS_BRIDGES:-}; do
+        NFT_INCUS_ISOLATION+="        iifname \"$br\" oifname \"$p\" drop
+        iifname \"$p\" oifname \"$br\" drop
+"
+    done
+    NFT_INCUS_FORWARD+="
+        # Isolated Incus bridges ($p): out to the internet, replies and DNAT'ed traffic in
+        iifname \"$p\" accept
+        oifname \"$p\" ct state established,related accept
+        oifname \"$p\" ct status dnat accept
+"
+    log_info "Firewall: isolated Incus bridges: ${p}"
 fi
 
 # Create nftables configuration
@@ -99,6 +137,7 @@ table inet hobiri {
 
     chain forward {
         type filter hook forward priority 0; policy drop;
+        $NFT_INCUS_ISOLATION
         $NFT_INCUS_FORWARD
     }
 

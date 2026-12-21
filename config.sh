@@ -12,6 +12,10 @@ SFTP_USERS_GROUP="sftp-users"   # Group for SFTP users
 #INCUS_BRIDGES="incusbr0"       # Incus bridge(s), space separated. Empty (default) = no Incus support.
                                 # When set, step 04 enables IP forwarding and step 08 opens the
                                 # firewall for the bridge(s). Written by extras/incus.sh.
+#INCUS_ISOLATED_PREFIX="br-"    # Prefix of Incus bridges that must never reach each other (one per
+                                # worker): "br-" matches br-a, br-b... They may reach the host
+                                # (DHCP/DNS) and the internet, nothing else. Must not match a bridge
+                                # listed in INCUS_BRIDGES. Empty (default) = none.
 
 # Logging
 # Exported so every step (a separate process) shares one timestamp: a single log

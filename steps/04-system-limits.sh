@@ -41,11 +41,11 @@ EOF
 # echo "@${SFTP_USERS_GROUP} soft maxlogins 4" >> /etc/security/limits.d/90-hobiri-security.conf
 
 # Packet forwarding stays off unless an Incus bridge is configured (config.sh:
-# INCUS_BRIDGES): containers reach the network through the host, which routes.
+# INCUS_BRIDGES / INCUS_ISOLATED_PREFIX): containers reach the network through the host, which routes.
 if [[ -n "${INCUS_BRIDGES:-}" ]]; then
     FORWARD_IPV4=1
     FORWARD_IPV6=1
-    log_info "Incus bridge(s) configured (${INCUS_BRIDGES}): enabling packet forwarding"
+    log_info "Incus bridge(s) configured (${INCUS_BRIDGES:-}${INCUS_ISOLATED_PREFIX:+ ${INCUS_ISOLATED_PREFIX}*}): enabling packet forwarding"
 else
     FORWARD_IPV4=0
     FORWARD_IPV6=0
